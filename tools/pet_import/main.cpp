@@ -4,7 +4,7 @@
 //   pet_import --tpm <file.tpm> <out.glb>           表示データを直接変換（動作確認用。入力は消さない）
 //   pet_import --sample <out.glb>                   テスト用の形を書き出す
 //
-// <out.glb> の隣に、同じ名前の .xml（ペットを置くための CharonCore のプレハブ）も書く。
+// <out.glb> の隣に、ペットを置くための CharonCore のプレハブ（<out>.xml・<out>_head.xml・<out>_body.xml）も書く。
 //
 // 終了コード: 0 = 書き出した、1 = 失敗、2 = 選択をキャンセルした。
 // ログインと通信は PetPicker.exe だけが行い、このツールはパスワードもトークンも扱わない。
@@ -17,6 +17,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "GlbWriter.h"
@@ -90,18 +91,26 @@ fs::path writeTemporary(const fs::path& target, const void* data, std::size_t si
     return temporary;
 }
 
-// 途中で失敗しても前のペットを壊さないように、両方を別名で書き終えてから置き換える。
+// 途中で失敗しても前のペットを壊さないように、全部を別名で書き終えてから置き換える。
 void save(xrpets::TpmModel model, const fs::path& path) {
     const std::string reaction = xrpets::addTouchClip(model);
+    xrpets::addBodyClips(model);
     const auto glb = xrpets::writeGlb(model, kPetSizeMeters);
-    const std::string prefab = xrpets::writePetPrefab(model, kPetSizeMeters);
+    const xrpets::PetPrefabs prefabs = xrpets::writePetPrefabs(model, kPetSizeMeters);
     const fs::path target = fs::absolute(path);
-    const fs::path prefabTarget = fs::path(target).replace_extension(L".xml");
     fs::create_directories(target.parent_path());
-    const fs::path temporary = writeTemporary(target, glb.data(), glb.size());
-    const fs::path prefabTemporary = writeTemporary(prefabTarget, prefab.data(), prefab.size());
-    fs::rename(temporary, target);
-    fs::rename(prefabTemporary, prefabTarget);
+    const auto sibling = [&](const wchar_t* suffix) {
+        return target.parent_path() / (target.stem().wstring() + suffix + L".xml");
+    };
+    std::vector<std::pair<fs::path, fs::path>> written;
+    const auto write = [&](const fs::path& to, const void* data, std::size_t size) {
+        written.emplace_back(writeTemporary(to, data, size), to);
+    };
+    write(target, glb.data(), glb.size());
+    write(sibling(L""), prefabs.pet.data(), prefabs.pet.size());
+    write(sibling(L"_head"), prefabs.head.data(), prefabs.head.size());
+    write(sibling(L"_body"), prefabs.body.data(), prefabs.body.size());
+    for (const auto& [from, to] : written) fs::rename(from, to);
 
     std::size_t triangles = 0;
     for (const auto& s : model.surfaces) triangles += s.indices.size() / 3;

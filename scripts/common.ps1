@@ -9,7 +9,7 @@ $SdkDir     = Join-Path $Build 'pets-sdk'
 $RunDir     = Join-Path $Build 'charon'
 $EngineExe  = Join-Path $RunDir 'Release\CharonCore.exe'
 $ImportExe  = Join-Path $Build 'tools\Release\pet_import.exe'
-$MyPet      = Join-Path $Root 'userdata\pets\current.glb'   # 隣の current.xml が、置くためのプレハブ
+$MyPet      = Join-Path $Root 'userdata\pets\current.glb'   # 隣の current*.xml が、置くためのプレハブ
 
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments | Out-Host

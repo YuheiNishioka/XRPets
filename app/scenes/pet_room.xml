@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- ペットの部屋。ペットは原点の丸い台の上に、+Z を向いて立つ。
-     ペット（prefabs/pet.xml と models/xrpets/pet.glb）は scripts/run.ps1 が置く（マイペット、無ければテスト用の形）。
-     なでる・近づくと、ペットの Touch のモーション（pet_import が用意する）を 1 回流す。
+     ペット（prefabs/pet*.xml と models/xrpets/pet.glb）は scripts/run.ps1 が置く（マイペット、無ければテスト用の形）。
+     触れ合い: 頭をなで続ける・体をくすぐる・近づく・手を振る・「まわって」のボタン・ボール。どれも数値を残さない。
      ペットは縦軸のジョイント pet_turn に載っていて、見ている人（HMD の頭、窓ではカメラ）の方へ向き直る。
      cam0 = パソコンの窓とブラウザの視点、cam1 = HMD の視点（台の 1.2 m 手前）。 -->
 <wizengine model="pet_room" version="4">
@@ -19,19 +19,21 @@
 
   <asset>
     <prefab name="pet" file="prefabs/pet.xml"/>
+    <prefab name="pet_head" file="prefabs/pet_head.xml"/>
+    <prefab name="pet_body" file="prefabs/pet_body.xml"/>
     <prefab name="stand">
       <part name="base" type="cylinder" pos="0 0.2 0" euler="0 0 90" size="0.4 0.9 0.9"
-            rgba="0.62 0.44 0.28 1" roughness="0.6"/>
+            rgba="0.62 0.44 0.28 1" roughness="0.6" collide="true"/>
       <part name="cushion" type="cylinder" pos="0 0.42 0" euler="0 0 90" size="0.04 0.84 0.84"
-            rgba="0.34 0.62 0.60 1" roughness="0.95"/>
+            rgba="0.34 0.62 0.60 1" roughness="0.95" collide="true"/>
     </prefab>
     <!-- 見ている人の方を向く。25°を超えてずれたら向き直り、3°までそろえたら止まる（小さな頭の動きでは
-         動かない）。なでている間（petted）と、真上からのぞいている間は回らない。 -->
+         動かない）。なでている間と、真上からのぞいている間は回らない。 -->
     <formula name="face_viewer">
       <source line="dx = view:viewer.x - body:pet.x; dz = view:viewer.z - body:pet.z"/>
       <source line="yaw = var:face_yaw"/>
       <source line="off = atan2(sin(atan2(dx, dz) - yaw), cos(atan2(dx, dz) - yaw))"/>
-      <source line="free = and(var:petted &lt; 0.5, hypot(dx, dz) &gt; 0.25)"/>
+      <source line="free = and(var:on_head + var:on_body &lt; 0.5, hypot(dx, dz) &gt; 0.25)"/>
       <source line="turning = free * if(abs(off) &gt; 0.44, 1, if(abs(off) &lt; 0.05, 0, var:face_turning))"/>
       <source line="speed = var:face_speed + clamp(turning * clamp(3 * off, -1.8, 1.8) - var:face_speed, -6 * dt, 6 * dt)"/>
       <source line="var:face_turning = turning"/>
@@ -39,21 +41,179 @@
       <source line="var:face_yaw = yaw + speed * dt"/>
       <source line="joint:pet_turn.target = yaw + speed * dt"/>
     </formula>
-    <!-- 手でなでる・カーソルを押したままこする・クリックやタップで反応する。 -->
-    <event name="petting">
-      <node id="1" type="onTouch" pos="40 40" gesture="stroke" distance="0.15"/>
-      <node id="2" type="onTouch" pos="40 160" gesture="enter" source="mouse|touch"/>
-      <node id="3" type="playAnim" pos="300 100" clip="Touch" mode="once" fade="0.2"/>
-      <node id="4" type="onNear" pos="40 280" when="enter" distance="1.5"/>
-      <node id="5" type="onTouch" pos="40 400" gesture="enter"/>
-      <node id="6" type="setVar" pos="300 400" var="petted" value="1" add="true"/>
-      <node id="7" type="onTouch" pos="40 520" gesture="leave"/>
-      <node id="8" type="setVar" pos="300 520" var="petted" value="-1" add="true"/>
-      <wire from="1" to="3"/>
-      <wire from="2" to="3"/>
-      <wire from="4" to="3"/>
+    <!-- なで方を決める。イベントが数えた「触れている手の数」と「なでた回数」から、頭をなでている（1）・体を
+         くすぐっている（2）を選び、始まり・終わりをメッセージでイベントへ返す。手が両方に触れているときは
+         頭を優先する（境目で反応が行き来しないように）。なでた回数は反応を選ぶためだけで、残さない。 -->
+    <formula name="touching">
+      <source line="head = var:on_head &gt; 0.5"/>
+      <source line="any = or(head, var:on_body &gt; 0.5)"/>
+      <source line="was = var:rubbing"/>
+      <source line="now = any * if(increased(var:rub_head), 1, if(and(increased(var:rub_body), not(head)), 2, was))"/>
+      <source line="ended = and(was &gt; 0.5, now &lt; 0.5)"/>
+      <source line="tapped = and(and(var:was_touched &gt; 0.5, not(any)), and(was &lt; 0.5, var:by_pointer &gt; 0.5))"/>
+      <source line="praised = and(ended, was &lt; 1.5)"/>
+      <source line="var:rubbing = now"/>
+      <source line="var:was_touched = any"/>
+      <source line="message:enjoy = and(now &gt; 0.5, now &lt; 1.5)"/>
+      <source line="message:tickle = now &gt; 1.5"/>
+      <source line="message:praised = praised"/>
+      <source line="message:calm = and(ended, was &gt; 1.5)"/>
+      <source line="message:tapped = tapped"/>
+      <source line="# 頭の上の ♥ と言葉。時間がたつと薄れて消える"/>
+      <source line="heart = if(praised, 1.6, max(0, var:heart_time - dt))"/>
+      <source line="hello = if(or(increased(var:came_near), increased(var:waved)), 2.5, max(0, var:hello_time - dt))"/>
+      <source line="var:heart_time = heart"/>
+      <source line="var:hello_time = hello"/>
+      <source line="ui:board:heart.alpha = clamp(3 * heart, 0, 1)"/>
+      <source line="ui:board:hello.alpha = clamp(3 * hello, 0, 1) * (heart &lt; 0.01)"/>
+    </formula>
+    <!-- 手を振ると応える。顔に近い高さで、手が左右に 3 回折り返したら「振った」とみなす（折り返しの間は 0.7 秒まで）。
+         一度応えたら 2.5 秒は数えない。 -->
+    <formula name="waving">
+      <source line="# 見ている人の右向き（水平）"/>
+      <source line="rx = 1 - 2 * (view:viewer.qy * view:viewer.qy + view:viewer.qz * view:viewer.qz)"/>
+      <source line="rz = 2 * (view:viewer.qx * view:viewer.qz - view:viewer.qw * view:viewer.qy)"/>
+      <source line="calm = and(var:wave_rest &lt; 0.01, var:on_head + var:on_body &lt; 0.5)"/>
+      <source line="leftv = hand:left.vx * rx + hand:left.vz * rz"/>
+      <source line="leftok = and(and(hand:left.tracked &gt; 0.5, hand:left.grab &lt; 0.5), and(hand:left.y &gt; view:viewer.y - 0.5, calm))"/>
+      <source line="leftside = if(leftv &gt; 0.4, 1, if(leftv &lt; -0.4, -1, var:left_side))"/>
+      <source line="leftflip = and(leftok, leftside * var:left_side &lt; -0.5)"/>
+      <source line="lefttime = if(leftflip, 0.7, max(0, var:left_time - dt))"/>
+      <source line="leftcount = if(and(leftok, lefttime &gt; 0), var:left_count + leftflip, 0)"/>
+      <source line="var:left_side = leftside"/>
+      <source line="rightv = hand:right.vx * rx + hand:right.vz * rz"/>
+      <source line="rightok = and(and(hand:right.tracked &gt; 0.5, hand:right.grab &lt; 0.5), and(hand:right.y &gt; view:viewer.y - 0.5, calm))"/>
+      <source line="rightside = if(rightv &gt; 0.4, 1, if(rightv &lt; -0.4, -1, var:right_side))"/>
+      <source line="rightflip = and(rightok, rightside * var:right_side &lt; -0.5)"/>
+      <source line="righttime = if(rightflip, 0.7, max(0, var:right_time - dt))"/>
+      <source line="rightcount = if(and(rightok, righttime &gt; 0), var:right_count + rightflip, 0)"/>
+      <source line="var:right_side = rightside"/>
+      <source line="waved = or(leftcount &gt; 2.5, rightcount &gt; 2.5)"/>
+      <source line="var:left_count = if(waved, 0, leftcount)"/>
+      <source line="var:right_count = if(waved, 0, rightcount)"/>
+      <source line="var:left_time = if(waved, 0, lefttime)"/>
+      <source line="var:right_time = if(waved, 0, righttime)"/>
+      <source line="var:wave_rest = if(waved, 2.5, max(0, var:wave_rest - dt))"/>
+      <source line="var:waved = var:waved + waved"/>
+      <source line="message:waved = waved"/>
+    </formula>
+    <!-- ボール。ペットに当たると、見ている人の手元へ返す。床や台の上で止まって 2 秒たつと、持ち上がって
+         置き場所（台の上）へ戻る。phase: 0 = 自由、1 = 持ち上げる、2 = 置き場所の上へ、3 = 置き場所で待つ。 -->
+    <formula name="ball">
+      <source line="m = 0.15; homex = 0.3; homey = 0.5; homez = 0.22; over = 1.15"/>
+      <source line="x = body:ball.x; y = body:ball.y; z = body:ball.z"/>
+      <source line="held = increased(var:ball_held)"/>
+      <source line="phase = var:ball_phase"/>
+      <source line="# 窓とブラウザーでは、ボールを軽くクリックするとペットへ投げる（手前へは引っぱれないため）"/>
+      <source line="holding = if(held, var:ball_holding + dt, 0)"/>
+      <source line="toss = and(increased(var:ball_tapped), var:ball_hold_last &lt; 0.3)"/>
+      <source line="kick = and(and(increased(var:ball_hit), not(held)), and(phase &lt; 0.5, var:ball_speed &gt; 0.8))"/>
+      <source line="rest = if(and(and(phase &lt; 0.5, not(held)), or(y &lt; 0.35, body:ball.speed &lt; 0.15)), var:ball_rest + dt, 0)"/>
+      <source line="lost = or(hypot(x, z) &gt; 6, y &lt; -1)"/>
+      <source line="near = hypot(x - homex, z - homez)"/>
+      <source line="back = if(phase &lt; 0.5, or(rest &gt; 2, lost), if(phase &lt; 1.5, 1 + (y &gt; over - 0.07), if(phase &lt; 2.5, 2 + (near &lt; 0.05), if(near &lt; 0.25, 3, 0))))"/>
+      <source line="next = if(time &lt; 0.05, 3, if(or(held, or(kick, toss)), 0, back))"/>
+      <source line="# 戻す力（重力を打ち消し、目標へばねで引く）"/>
+      <source line="on = next &gt; 0.5"/>
+      <source line="goalx = if(next &lt; 1.5, x, homex); goalz = if(next &lt; 1.5, z, homez); goaly = if(next &lt; 2.5, over, homey)"/>
+      <source line="ax = clamp(30 * (goalx - x), -27, 27) - 9 * body:ball.vx"/>
+      <source line="ay = clamp(30 * (goaly - y), -12, 12) - 9 * body:ball.vy + 9.81"/>
+      <source line="az = clamp(30 * (goalz - z), -27, 27) - 9 * body:ball.vz"/>
+      <source line="# 1 回で速度を変える: 人の手元へ（0.65 秒で届く山なり）、またはペットへ（0.45 秒）"/>
+      <source line="tox = view:viewer.x - x; toz = view:viewer.z - z; far = max(hypot(tox, toz), 0.01)"/>
+      <source line="reach = clamp(far - 0.35, 0.3, 3) / far / 0.65"/>
+      <source line="kx = if(kick, tox * reach, (body:pet.x - x) / 0.45)"/>
+      <source line="kz = if(kick, toz * reach, (body:pet.z - z) / 0.45)"/>
+      <source line="ky = if(kick, (clamp(view:viewer.y - 0.45, 0.6, 1.4) - y) / 0.65 + 3.19, (body:pet.y + 0.28 - y) / 0.45 + 2.21)"/>
+      <source line="hit = or(kick, toss)"/>
+      <source line="body:ball.fx = m * if(hit, (kx - body:ball.vx) / dt, on * ax)"/>
+      <source line="body:ball.fy = m * if(hit, (ky - body:ball.vy) / dt, on * ay)"/>
+      <source line="body:ball.fz = m * if(hit, (kz - body:ball.vz) / dt, on * az)"/>
+      <source line="var:ball_phase = next"/>
+      <source line="var:ball_rest = rest"/>
+      <source line="var:ball_speed = body:ball.speed"/>
+      <source line="var:ball_holding = holding"/>
+      <source line="var:ball_hold_last = if(held, holding, var:ball_hold_last)"/>
+      <source line="message:caught = kick"/>
+    </formula>
+    <!-- 頭に触れた・離れた・なでたを、計算式 touching へ伝える。 -->
+    <event name="touch_head">
+      <node id="1" type="onTouch" pos="40 40" gesture="enter"/>
+      <node id="2" type="setVar" pos="300 130" var="on_head" value="1" add="true"/>
+      <node id="3" type="onTouch" pos="40 220" gesture="leave"/>
+      <node id="4" type="setVar" pos="300 310" var="on_head" value="-1" add="true"/>
+      <node id="5" type="onTouch" pos="40 400" gesture="stroke" distance="0.05"/>
+      <node id="6" type="setVar" pos="300 490" var="rub_head" value="1" add="true"/>
+      <node id="7" type="onTouch" pos="40 580" gesture="enter" source="mouse|touch"/>
+      <node id="8" type="setVar" pos="300 670" var="by_pointer" value="1"/>
+      <node id="9" type="onTouch" pos="40 760" gesture="enter" source="hand"/>
+      <node id="10" type="setVar" pos="300 850" var="by_pointer" value="0"/>
+      <wire from="1" to="2"/>
+      <wire from="3" to="4"/>
       <wire from="5" to="6"/>
       <wire from="7" to="8"/>
+      <wire from="9" to="10"/>
+    </event>
+    <!-- 体に触れた・離れた・なでたを、計算式 touching へ伝える。 -->
+    <event name="touch_body">
+      <node id="1" type="onTouch" pos="40 40" gesture="enter"/>
+      <node id="2" type="setVar" pos="300 130" var="on_body" value="1" add="true"/>
+      <node id="3" type="onTouch" pos="40 220" gesture="leave"/>
+      <node id="4" type="setVar" pos="300 310" var="on_body" value="-1" add="true"/>
+      <node id="5" type="onTouch" pos="40 400" gesture="stroke" distance="0.05"/>
+      <node id="6" type="setVar" pos="300 490" var="rub_body" value="1" add="true"/>
+      <node id="7" type="onTouch" pos="40 580" gesture="enter" source="mouse|touch"/>
+      <node id="8" type="setVar" pos="300 670" var="by_pointer" value="1"/>
+      <node id="9" type="onTouch" pos="40 760" gesture="enter" source="hand"/>
+      <node id="10" type="setVar" pos="300 850" var="by_pointer" value="0"/>
+      <wire from="1" to="2"/>
+      <wire from="3" to="4"/>
+      <wire from="5" to="6"/>
+      <wire from="7" to="8"/>
+      <wire from="9" to="10"/>
+    </event>
+    <!-- ペットの反応。クリップは pet_import が用意する。 -->
+    <event name="reactions">
+      <node id="1" type="onMessage" pos="40 40" message="enjoy"/>
+      <node id="2" type="playAnim" pos="300 130" clip="Enjoy" mode="loop" fade="0.3"/>
+      <node id="3" type="onMessage" pos="40 220" message="tickle"/>
+      <node id="4" type="playAnim" pos="300 310" clip="Tickle" mode="loop" fade="0.15"/>
+      <node id="5" type="onMessage" pos="40 400" message="praised"/>
+      <node id="6" type="onMessage" pos="40 490" message="tapped"/>
+      <node id="7" type="onMessage" pos="40 580" message="waved"/>
+      <node id="8" type="onNear" pos="40 670" when="enter" distance="1.8"/>
+      <node id="9" type="setVar" pos="300 760" var="came_near" value="1" add="true"/>
+      <node id="10" type="playAnim" pos="300 850" clip="Touch" mode="once" fade="0.2"/>
+      <node id="11" type="onMessage" pos="40 940" message="calm"/>
+      <node id="12" type="playAnim" pos="300 1030" fade="0.3"/>
+      <node id="13" type="onUiClick" pos="40 1120" target="0" element="spin"/>
+      <node id="14" type="playAnim" pos="300 1210" clip="Spin" mode="once" fade="0.15"/>
+      <node id="15" type="onMessage" pos="40 1300" message="caught"/>
+      <node id="16" type="playAnim" pos="300 1390" clip="Spin" mode="once" fade="0.1" restart="true"/>
+      <node id="17" type="onCollision" pos="40 1480" target="1" other="4"/>
+      <node id="18" type="setVar" pos="300 1570" var="ball_hit" value="1" add="true"/>
+      <wire from="1" to="2"/>
+      <wire from="3" to="4"/>
+      <wire from="5" to="10"/>
+      <wire from="6" to="10"/>
+      <wire from="7" to="10"/>
+      <wire from="8" to="9"/>
+      <wire from="8" to="10"/>
+      <wire from="11" to="12"/>
+      <wire from="13" to="14"/>
+      <wire from="15" to="16"/>
+      <wire from="17" to="18"/>
+    </event>
+    <!-- ボールを掴んで動かす。掴んでいる間と、クリックして離したことを計算式 ball へ伝える。 -->
+    <event name="ball">
+      <node id="1" type="onGrab" pos="40 40"/>
+      <node id="2" type="grabPull" pos="300 130" value="1"/>
+      <node id="3" type="setVar" pos="300 220" var="ball_held" value="1" add="true"/>
+      <node id="4" type="onTouch" pos="40 310" gesture="leave" source="mouse|touch"/>
+      <node id="5" type="setVar" pos="300 400" var="ball_tapped" value="1" add="true"/>
+      <wire from="1" to="2"/>
+      <wire from="1" to="3"/>
+      <wire from="4" to="5"/>
     </event>
   </asset>
 
@@ -70,17 +230,47 @@
     <body name="stand" pos="0 0 0" mass="50" fixed="true">
       <prefab name="stand"/>
     </body>
+    <!-- 物の並び順 = 番号（stand 0・pet 1・pet_head 2・pet_body 3・ball 4）。イベントが番号で指すので変えない。
+         pet_head と pet_body は、なでた場所を見分けるための見えない箱。ペットに固定して一緒に回す。 -->
     <body name="pet" pos="0 0.44 0" mass="5">
       <prefab name="pet"/>
-      <event name="petting"/>
+      <event name="reactions"/>
     </body>
+    <body name="pet_head" pos="0 0.44 0" mass="0.2">
+      <prefab name="pet_head"/>
+      <event name="touch_head"/>
+    </body>
+    <body name="pet_body" pos="0 0.44 0" mass="0.2">
+      <prefab name="pet_body"/>
+      <event name="touch_body"/>
+    </body>
+    <body name="ball" pos="0.3 0.5 0.22">
+      <geom type="sphere" size="0.06" mass="0.15" rgba="0.95 0.35 0.1 1" restitution="0.5" rolling="0.002"/>
+      <event name="ball"/>
+    </body>
+
+    <!-- ペットの頭の上の板（♥・言葉・ボタン）。見ている人の方を向く。 -->
+    <canvas name="board" mode="world" body="pet" follow="position" pos="0 0.68 0" size="0.4 0.2" height="400"
+            billboard="yaw">
+      <text id="1" name="heart" pos="300 0" size="200 200" text="♥" fontSize="150" align="center"
+            color="1 0.2 0.35 1" alpha="0"/>
+      <text id="2" name="hello" pos="100 60" size="600 120" text="やっほー！" fontSize="88" align="center"
+            color="1 1 1 1" outline="0.08" alpha="0"/>
+      <button id="3" name="spin" pos="270 250" size="260 100" text="まわって" fontSize="52" align="center"
+              color="0.18 0.42 0.85 1" hover="0.3 0.55 0.95 1" pressed="0.1 0.28 0.6 1" textColor="1 1 1 1"/>
+    </canvas>
   </worldbody>
 
   <equality>
     <joint name="pet_turn" type="hinge" body1="pet" body2="world" anchor="0 0.44 0" axis="0 1 0"
            motor="position" target="0"/>
+    <joint name="head_on_pet" type="fixed" body1="pet_head" body2="pet" anchor="0 0.44 0"/>
+    <joint name="body_on_pet" type="fixed" body1="pet_body" body2="pet" anchor="0 0.44 0"/>
   </equality>
   <control>
     <controller formula="face_viewer" period="0"/>
+    <controller formula="waving" period="0"/>
+    <controller formula="touching" period="0"/>
+    <controller formula="ball" period="0"/>
   </control>
 </wizengine>

@@ -16,17 +16,20 @@ Copy-Item -LiteralPath (Join-Path $Root 'app\config.json') -Destination $RunDir 
 Copy-Item -Path (Join-Path $Root 'app\scenes\*.xml') -Destination (Join-Path $RunDir 'assets\scenes') -Force
 $pet = Join-Path $RunDir 'assets\models\xrpets\pet.glb'
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pet) | Out-Null
-$prefab = Join-Path $RunDir 'assets\prefabs\pet.xml'
+$prefabs = Join-Path $RunDir 'assets\prefabs'
 if (Test-Path $MyPet) {
-    $myPrefab = [IO.Path]::ChangeExtension($MyPet, '.xml')
-    if (-not (Test-Path $myPrefab)) { throw '古い形式のマイペットです。.\scripts\import-pet.ps1 で取り込み直してください。' }
+    $from = $MyPet
     Write-Host 'マイペットを表示します。'
     Copy-Item -LiteralPath $MyPet -Destination $pet -Force
-    Copy-Item -LiteralPath $myPrefab -Destination $prefab -Force
 } else {
+    $from = $pet
     Write-Host 'マイペットが未登録なので、テスト用のペットを表示します（取り込みは .\scripts\import-pet.ps1）。'
     Invoke-Native $ImportExe @('--sample', $pet)
-    Move-Item -LiteralPath ([IO.Path]::ChangeExtension($pet, '.xml')) -Destination $prefab -Force
+}
+foreach ($part in '', '_head', '_body') {   # 取り込みツールが GLB の隣に書くプレハブ
+    $file = [IO.Path]::ChangeExtension($from, $null).TrimEnd('.') + "$part.xml"
+    if (-not (Test-Path -LiteralPath $file)) { throw '古い形式のマイペットです。.\scripts\import-pet.ps1 で取り込み直してください。' }
+    Copy-Item -LiteralPath $file -Destination (Join-Path $prefabs "pet$part.xml") -Force
 }
 
 $gst = Get-GStreamerRoot

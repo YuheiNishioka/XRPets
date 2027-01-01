@@ -59,7 +59,72 @@ Vec3 hopScale(float p) {
     return {1 + squash * 0.5f, 1 - squash, 1 + squash * 0.5f};
 }
 
+// 体全体の位置・回転・大きさを、p = 0〜1 の関数で 1 周 frames コマ、cycles 周ぶん並べたクリップ。
+// 骨のあるペットでは、待機の動きを同じ長さだけ重ねる。
+struct Whole {
+    Vec3 position{0, 0, 0};
+    Vec4 rotation{0, 0, 0, 1};
+    Vec3 scale{1, 1, 1};
+};
+template <class F>
+Clip wholeClip(const TpmModel& model, const char* name, float seconds, int cycles, int frames, F pose) {
+    Clip clip;
+    clip.name = name;
+    clip.duration = seconds;
+    if (!model.clips.empty() && model.clips.front().duration > 0 && !model.joints.empty())
+        for (const Track& t : model.clips.front().tracks) clip.tracks.push_back(cut(t, seconds));
+    Track position, rotation, scale;
+    position.joint = rotation.joint = scale.joint = kWholePet;
+    position.kind = Track::Position;
+    rotation.kind = Track::Rotation;
+    scale.kind = Track::Scale;
+    for (int i = 0; i <= cycles * frames; ++i) {
+        const Whole w = pose(float(i % frames) / frames + (i == cycles * frames ? 1.0f : 0.0f));
+        for (Track* t : {&position, &rotation, &scale}) t->times.push_back(seconds * i / (cycles * frames));
+        position.values.insert(position.values.end(), w.position.begin(), w.position.end());
+        rotation.values.insert(rotation.values.end(), w.rotation.begin(), w.rotation.end());
+        scale.values.insert(scale.values.end(), w.scale.begin(), w.scale.end());
+    }
+    for (Track* t : {&position, &rotation, &scale}) clip.tracks.push_back(std::move(*t));
+    return clip;
+}
+
+// 軸 axis（1 = Y、2 = Z）まわりに degrees 回す。
+Vec4 turned(int axis, float degrees) {
+    Vec4 q{0, 0, 0, std::cos(degrees * kPi / 360)};
+    q[std::size_t(axis)] = std::sin(degrees * kPi / 360);
+    return q;
+}
+
 }  // namespace
+
+void addBodyClips(TpmModel& model) {
+    const auto wave = [](float p, int cycles) { return std::sin(2 * kPi * cycles * p); };
+    // くり返す動きは、待機と同じ長さに整数回入れる（つなぎ目で跳ばない）。
+    const float idle = model.clips.empty() || model.joints.empty() ? 0.0f : model.clips.front().duration;
+    const auto looped = [&](const char* name, float seconds, int frames, auto pose) {
+        const int cycles = idle > 0 ? std::max(1, int(std::lround(idle / seconds))) : 1;
+        return wholeClip(model, name, idle > 0 ? idle : seconds, cycles, frames, pose);
+    };
+    std::vector<Clip> added;
+    added.push_back(looped("Enjoy", 2.4f, 48, [&](float p) {
+        const float breath = wave(p, 2);
+        return Whole{{0, 0, 0}, turned(2, 5 * wave(p, 1)), {1 + 0.012f * breath, 1 - 0.025f * breath, 1 + 0.012f * breath}};
+    }));
+    added.push_back(looped("Tickle", 0.5f, 24, [&](float p) {
+        return Whole{{0.004f * wave(p, 2), 0, 0}, turned(2, 3 * wave(p, 2)), {1, 1, 1}};
+    }));
+    added.push_back(wholeClip(model, "Spin", 1.0f, 1, 48, [&](float p) {
+        const float ease = p * p * (3 - 2 * p);
+        return Whole{{0, 0.05f * std::sin(kPi * std::min(p, 1.0f)), 0}, turned(1, 360 * ease), {1, 1, 1}};
+    }));
+    // ペットが同じ名前のモーションを持っていれば、それを使う。
+    for (Clip& clip : added) {
+        const bool own = std::any_of(model.clips.begin(), model.clips.end(),
+                                     [&](const Clip& c) { return sameName(c.name, clip.name.c_str()); });
+        if (!own) model.clips.push_back(std::move(clip));
+    }
+}
 
 std::string addTouchClip(TpmModel& model) {
     for (const char* name : {"Touch", "Jump"}) {

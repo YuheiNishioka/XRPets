@@ -224,7 +224,10 @@ private:
 
     // 動かさないときの値（クリップに無いトラックを埋める）。
     std::vector<float> restValue(int joint, Track::Kind kind) const {
-        if (joint == kWholePet) return std::vector<float>(3, kind == Track::Scale ? 1.0f : 0.0f);
+        if (joint == kWholePet) {
+            if (kind == Track::Rotation) return {0, 0, 0, 1};
+            return std::vector<float>(3, kind == Track::Scale ? 1.0f : 0.0f);
+        }
         const Joint& j = model_.joints[std::size_t(joint)];
         switch (kind) {
             case Track::Position: return {j.position.begin(), j.position.end()};

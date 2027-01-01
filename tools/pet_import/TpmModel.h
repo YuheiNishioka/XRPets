@@ -49,7 +49,7 @@ constexpr int kWholePet = -1;
 
 struct Track {
     enum Kind { Position, Rotation, Scale, Morph };
-    int joint = 0;  // kWholePet = ペット全体（値は書き出す座標 = メートル。位置と大きさだけ）
+    int joint = 0;  // kWholePet = ペット全体（値は書き出す座標 = メートル）
     Kind kind = Position;
     bool step = false;
     std::vector<float> times, values;

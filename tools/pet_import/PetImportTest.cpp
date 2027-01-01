@@ -357,12 +357,53 @@ void addsTouchReaction() {
     CHECK(Glb(xrpets::writeGlb(plain, 0.5f)).play(0, 0.36f)[0][1] > 0.04f);
 }
 
+// 体全体の動きは、くり返しの端で跳ばず、骨の動きは待機のまま。
+void addsBodyClips() {
+    for (const bool boned : {true, false}) {
+        auto model = boned ? xrpets::makeSamplePet() : read(tpm().data);
+        const std::size_t before = model.clips.size();
+        xrpets::addBodyClips(model);
+        CHECK(model.clips.size() == before + 3);
+        xrpets::addBodyClips(model);  // 同じ名前があれば足さない
+        CHECK(model.clips.size() == before + 3);
+        const Glb glb(xrpets::writeGlb(model, 0.5f));
+        for (std::size_t c = before; c < model.clips.size(); ++c) {
+            const auto& clip = model.clips[c];
+            const auto start = glb.play(c, 0), end = glb.play(c, clip.duration), middle = glb.play(c, clip.duration * 0.46f);
+            float moved = 0;
+            for (std::size_t s = 0; s < start.size(); ++s)
+                for (std::size_t k = 0; k < start[s].size(); ++k) {
+                    if (clip.name != "Spin") CHECK(std::abs(start[s][k] - end[s][k]) < 1e-3f);
+                    moved = std::max(moved, std::abs(start[s][k] - middle[s][k]));
+                }
+            CHECK(moved > 0.002f);
+            if (boned && clip.name != "Spin") CHECK(near(clip.duration, model.clips[0].duration));
+        }
+        // 1 回転の終わりは始まりの向きに戻る。
+        const std::size_t spin = before + 2;
+        CHECK(model.clips[spin].name == "Spin");
+        if (!boned) {
+            const auto a = glb.play(spin, 0), b = glb.play(spin, 1);
+            for (std::size_t k = 0; k < a[0].size(); ++k) CHECK(std::abs(a[0][k] - b[0][k]) < 1e-3f);
+        }
+    }
+}
+
 // 触れる箱が、体の全部の頂点を覆い、体からはみ出さない。
 void prefabCoversThePet() {
     const auto model = xrpets::makeSamplePet();
-    const std::string xml = xrpets::writePetPrefab(model, 0.5f);
-    CHECK(xml.find("anim=\"Idle\"") != std::string::npos);
-    CHECK(xrpets::writePetPrefab(read(tpm().data), 0.5f).find("anim=") == std::string::npos);
+    const auto prefabs = xrpets::writePetPrefabs(model, 0.5f);
+    CHECK(prefabs.pet.find("anim=\"Idle\"") != std::string::npos);
+    CHECK(xrpets::writePetPrefabs(read(tpm().data), 0.5f).pet.find("anim=") == std::string::npos);
+    const auto count = [](const std::string& text, const char* word) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(word); at != std::string::npos; at = text.find(word, at + 1)) ++n;
+        return n;
+    };
+    CHECK(count(prefabs.pet, "collide=\"true\"") == 6);
+    CHECK(count(prefabs.head, "type=\"box\"") == 2 && count(prefabs.body, "type=\"box\"") == 4);
+    CHECK(count(prefabs.head + prefabs.body, "collide") == 0);
+    const std::string xml = prefabs.head + prefabs.body;
     struct Box { float p[3], s[3]; };
     std::vector<Box> boxes;
     for (std::size_t at = xml.find("visible=\"false\""); at != std::string::npos; at = xml.find("visible=\"false\"", at + 1)) {
@@ -375,7 +416,7 @@ void prefabCoversThePet() {
     const xrpets::Frame frame = xrpets::fitFrame(model, 0.5f);
     float bottom = 1, top = -1;
     for (const auto& b : boxes) bottom = std::min(bottom, b.p[1] - b.s[1] / 2), top = std::max(top, b.p[1] + b.s[1] / 2);
-    CHECK(std::abs(bottom) < 1e-3f && std::abs(top - 0.5f) < 1e-3f);
+    CHECK(std::abs(bottom) < 2e-3f && std::abs(top - 0.5f) < 2e-3f);
     for (const auto& s : model.surfaces)
         for (const auto& v : s.visible()) {
             const auto p = frame.apply({v.x, v.y, v.z});
@@ -417,6 +458,7 @@ int main() {
     everyClipDrivesTheSameTargets();
     keepsIdleFirst();
     addsTouchReaction();
+    addsBodyClips();
     prefabCoversThePet();
     samplePetIsInRange();
     std::puts("pet_import tests passed");

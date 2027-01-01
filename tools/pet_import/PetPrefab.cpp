@@ -9,7 +9,12 @@
 namespace xrpets {
 namespace {
 
-constexpr int kSlices = 6;  // 体を高さで切る数。切り口ごとに箱を 1 つ置く
+constexpr int kSlices = 6;      // 体を高さで切る数。切り口ごとに箱を 1 つ置く
+constexpr int kHeadSlices = 2;  // そのうち上のいくつを頭とみなすか
+// なでる箱はボールの当たりより少し大きくして、マウスで必ず先に選ばれるようにする。
+constexpr float kTouchMargin = 0.002f;
+// ボールの当たりは台から少し浮かせる（台に触れ続けると、向きを変えるときに引っかかる）。
+constexpr float kLift = 0.015f;
 
 struct Range {
     float low = 1e9f, high = -1e9f;
@@ -23,7 +28,7 @@ struct Range {
 
 }  // namespace
 
-std::string writePetPrefab(const TpmModel& model, float longestMeters) {
+PetPrefabs writePetPrefabs(const TpmModel& model, float longestMeters) {
     const Frame frame = fitFrame(model, longestMeters);
     Range height;
     for (const Surface& s : model.surfaces)
@@ -48,23 +53,31 @@ std::string writePetPrefab(const TpmModel& model, float longestMeters) {
         }
     }
 
-    std::string xml = "<!-- pet_import が作ったペットのプレハブ（手で編集しない） -->\n"
-                      "<prefab name=\"pet\">\n"
-                      "  <mesh name=\"pet\" file=\"models/xrpets/pet.glb\" scale=\"1\"/>\n"
-                      "  <part name=\"body\" type=\"mesh\" mesh=\"pet\"";
-    if (!model.joints.empty()) xml += " anim=\"Idle\"";
-    xml += " size=\"1 1 1\"/>\n";
-    for (int k = 0; k < kSlices; ++k) {
-        const Range &rx = x[std::size_t(k)], &rz = z[std::size_t(k)];
-        if (rx.high < rx.low) continue;  // 体が途切れている高さ
+    const std::string head = "<!-- pet_import が作ったペットのプレハブ（手で編集しない） -->\n<prefab name=\"";
+    PetPrefabs out{head + "pet\">\n  <mesh name=\"pet\" file=\"models/xrpets/pet.glb\" scale=\"1\"/>\n"
+                          "  <part name=\"body\" type=\"mesh\" mesh=\"pet\"" +
+                       (model.joints.empty() ? "" : " anim=\"Idle\"") + " size=\"1 1 1\"/>\n",
+                   head + "pet_head\">\n", head + "pet_body\">\n"};
+    const auto box = [](std::string& xml, int index, const Range& x, float low, float high, const Range& z, float grow,
+                        const char* extra) {
         char line[256];
         std::snprintf(line, sizeof(line),
                       "  <part name=\"touch%d\" type=\"box\" visible=\"false\" pos=\"%.4f %.4f %.4f\" "
-                      "size=\"%.4f %.4f %.4f\"/>\n",
-                      k + 1, rx.center(), height.low + step * (float(k) + 0.5f), rz.center(), rx.size(), step, rz.size());
+                      "size=\"%.4f %.4f %.4f\"%s/>\n",
+                      index + 1, x.center(), (low + high) / 2, z.center(), x.size() + grow, high - low + grow,
+                      z.size() + grow, extra);
         xml += line;
+    };
+    for (int k = 0; k < kSlices; ++k) {
+        const Range &rx = x[std::size_t(k)], &rz = z[std::size_t(k)];
+        if (rx.high < rx.low) continue;  // 体が途切れている高さ
+        const float low = height.low + step * float(k), high = low + step;
+        box(out.pet, k, rx, std::max(low, std::min(height.low + kLift, high - 0.002f)), high, rz, 0,
+            " collide=\"true\"");
+        box(k >= kSlices - kHeadSlices ? out.head : out.body, k, rx, low, high, rz, kTouchMargin, "");
     }
-    return xml + "</prefab>\n";
+    for (std::string* xml : {&out.pet, &out.head, &out.body}) *xml += "</prefab>\n";
+    return out;
 }
 
 }  // namespace xrpets
