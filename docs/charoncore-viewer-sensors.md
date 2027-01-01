@@ -10,6 +10,10 @@ XRPets では個別に確かめていない。
 - 依頼元: XRPets（つく～るPets のペットを XR で表示するアプリ）。CharonCore の本体は変更しない
 - 進め方: CharonCore の `CLAUDE.md` の規約に従う
 
+> **その後の変更**: CharonCore `4aaa6be6` で `hand:<左右>.grab` は廃止された（書くと警告が出て 0 を読む）。握りボタンは、
+> イベントの `onHand`（`button="grab" when="hold"`）から `setVar`（`mode="while"`）で変数へ送り、計算式は `var:` を読む。
+> 下の `grab` の説明は、依頼した時点の内容。
+
 ## 1. 目的
 
 シーンの計算式（制御器）から、見ている人の**頭**と**手**の位置・向きを読めるようにする。

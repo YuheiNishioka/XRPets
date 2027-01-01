@@ -75,14 +75,14 @@
       <source line="rz = 2 * (view:viewer.qx * view:viewer.qz - view:viewer.qw * view:viewer.qy)"/>
       <source line="calm = and(var:wave_rest &lt; 0.01, var:on_head + var:on_body &lt; 0.5)"/>
       <source line="leftv = hand:left.vx * rx + hand:left.vz * rz"/>
-      <source line="leftok = and(and(hand:left.tracked &gt; 0.5, hand:left.grab &lt; 0.5), and(hand:left.y &gt; view:viewer.y - 0.5, calm))"/>
+      <source line="leftok = and(and(hand:left.tracked &gt; 0.5, var:left_grab &lt; 0.5), and(hand:left.y &gt; view:viewer.y - 0.5, calm))"/>
       <source line="leftside = if(leftv &gt; 0.4, 1, if(leftv &lt; -0.4, -1, var:left_side))"/>
       <source line="leftflip = and(leftok, leftside * var:left_side &lt; -0.5)"/>
       <source line="lefttime = if(leftflip, 0.7, max(0, var:left_time - dt))"/>
       <source line="leftcount = if(and(leftok, lefttime &gt; 0), var:left_count + leftflip, 0)"/>
       <source line="var:left_side = leftside"/>
       <source line="rightv = hand:right.vx * rx + hand:right.vz * rz"/>
-      <source line="rightok = and(and(hand:right.tracked &gt; 0.5, hand:right.grab &lt; 0.5), and(hand:right.y &gt; view:viewer.y - 0.5, calm))"/>
+      <source line="rightok = and(and(hand:right.tracked &gt; 0.5, var:right_grab &lt; 0.5), and(hand:right.y &gt; view:viewer.y - 0.5, calm))"/>
       <source line="rightside = if(rightv &gt; 0.4, 1, if(rightv &lt; -0.4, -1, var:right_side))"/>
       <source line="rightflip = and(rightok, rightside * var:right_side &lt; -0.5)"/>
       <source line="righttime = if(rightflip, 0.7, max(0, var:right_time - dt))"/>
@@ -136,14 +136,23 @@
       <source line="var:ball_hold_last = if(held, holding, var:ball_hold_last)"/>
       <source line="message:caught = kick"/>
     </formula>
+    <!-- HMD の握りボタンを押している間 1 を、計算式 waving へ送る（物を握って振る手は「手を振った」に数えない）。 -->
+    <event name="hands">
+      <node id="1" type="onHand" pos="40 40" hand="left" button="grab" when="hold"/>
+      <node id="2" type="setVar" pos="300 130" var="left_grab" value="1" mode="while"/>
+      <node id="3" type="onHand" pos="40 220" hand="right" button="grab" when="hold"/>
+      <node id="4" type="setVar" pos="300 310" var="right_grab" value="1" mode="while"/>
+      <wire from="1" to="2"/>
+      <wire from="3" to="4"/>
+    </event>
     <!-- 頭に触れた・離れた・なでたを、計算式 touching へ伝える。 -->
     <event name="touch_head">
       <node id="1" type="onTouch" pos="40 40" gesture="enter"/>
-      <node id="2" type="setVar" pos="300 130" var="on_head" value="1" add="true"/>
+      <node id="2" type="setVar" pos="300 130" var="on_head" value="1" mode="add"/>
       <node id="3" type="onTouch" pos="40 220" gesture="leave"/>
-      <node id="4" type="setVar" pos="300 310" var="on_head" value="-1" add="true"/>
+      <node id="4" type="setVar" pos="300 310" var="on_head" value="-1" mode="add"/>
       <node id="5" type="onTouch" pos="40 400" gesture="stroke" distance="0.05"/>
-      <node id="6" type="setVar" pos="300 490" var="rub_head" value="1" add="true"/>
+      <node id="6" type="setVar" pos="300 490" var="rub_head" value="1" mode="add"/>
       <node id="7" type="onTouch" pos="40 580" gesture="enter" source="mouse|touch"/>
       <node id="8" type="setVar" pos="300 670" var="by_pointer" value="1"/>
       <node id="9" type="onTouch" pos="40 760" gesture="enter" source="hand"/>
@@ -157,11 +166,11 @@
     <!-- 体に触れた・離れた・なでたを、計算式 touching へ伝える。 -->
     <event name="touch_body">
       <node id="1" type="onTouch" pos="40 40" gesture="enter"/>
-      <node id="2" type="setVar" pos="300 130" var="on_body" value="1" add="true"/>
+      <node id="2" type="setVar" pos="300 130" var="on_body" value="1" mode="add"/>
       <node id="3" type="onTouch" pos="40 220" gesture="leave"/>
-      <node id="4" type="setVar" pos="300 310" var="on_body" value="-1" add="true"/>
+      <node id="4" type="setVar" pos="300 310" var="on_body" value="-1" mode="add"/>
       <node id="5" type="onTouch" pos="40 400" gesture="stroke" distance="0.05"/>
-      <node id="6" type="setVar" pos="300 490" var="rub_body" value="1" add="true"/>
+      <node id="6" type="setVar" pos="300 490" var="rub_body" value="1" mode="add"/>
       <node id="7" type="onTouch" pos="40 580" gesture="enter" source="mouse|touch"/>
       <node id="8" type="setVar" pos="300 670" var="by_pointer" value="1"/>
       <node id="9" type="onTouch" pos="40 760" gesture="enter" source="hand"/>
@@ -182,7 +191,7 @@
       <node id="6" type="onMessage" pos="40 490" message="tapped"/>
       <node id="7" type="onMessage" pos="40 580" message="waved"/>
       <node id="8" type="onNear" pos="40 670" when="enter" distance="1.8"/>
-      <node id="9" type="setVar" pos="300 760" var="came_near" value="1" add="true"/>
+      <node id="9" type="setVar" pos="300 760" var="came_near" value="1" mode="add"/>
       <node id="10" type="playAnim" pos="300 850" clip="Touch" mode="once" fade="0.2"/>
       <node id="11" type="onMessage" pos="40 940" message="calm"/>
       <node id="12" type="playAnim" pos="300 1030" fade="0.3"/>
@@ -191,7 +200,7 @@
       <node id="15" type="onMessage" pos="40 1300" message="caught"/>
       <node id="16" type="playAnim" pos="300 1390" clip="Spin" mode="once" fade="0.1" restart="true"/>
       <node id="17" type="onCollision" pos="40 1480" target="1" other="4"/>
-      <node id="18" type="setVar" pos="300 1570" var="ball_hit" value="1" add="true"/>
+      <node id="18" type="setVar" pos="300 1570" var="ball_hit" value="1" mode="add"/>
       <wire from="1" to="2"/>
       <wire from="3" to="4"/>
       <wire from="5" to="10"/>
@@ -208,9 +217,9 @@
     <event name="ball">
       <node id="1" type="onGrab" pos="40 40"/>
       <node id="2" type="grabPull" pos="300 130" value="1"/>
-      <node id="3" type="setVar" pos="300 220" var="ball_held" value="1" add="true"/>
+      <node id="3" type="setVar" pos="300 220" var="ball_held" value="1" mode="add"/>
       <node id="4" type="onTouch" pos="40 310" gesture="leave" source="mouse|touch"/>
-      <node id="5" type="setVar" pos="300 400" var="ball_tapped" value="1" add="true"/>
+      <node id="5" type="setVar" pos="300 400" var="ball_tapped" value="1" mode="add"/>
       <wire from="1" to="2"/>
       <wire from="1" to="3"/>
       <wire from="4" to="5"/>
@@ -273,4 +282,7 @@
     <controller formula="touching" period="0"/>
     <controller formula="ball" period="0"/>
   </control>
+  <events>
+    <event name="hands"/>
+  </events>
 </wizengine>
