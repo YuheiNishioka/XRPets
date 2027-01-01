@@ -1,0 +1,6 @@
+[submodule "external/CharonCore"]
+	path = external/CharonCore
+	url = https://github.com/Wizapply/CharonCore
+[submodule "external/tsukuru-pets-sdk"]
+	path = external/tsukuru-pets-sdk
+	url = https://github.com/daifukucreate/tsukuru-pets-sdk-releases

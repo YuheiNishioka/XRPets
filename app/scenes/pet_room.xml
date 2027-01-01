@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ペットの部屋。ペットは原点の丸い台の上に、+Z を向いて立つ。
+     ペット（prefabs/pet.xml と models/xrpets/pet.glb）は scripts/run.ps1 が置く（マイペット、無ければテスト用の形）。
+     なでる・近づくと、ペットの Touch のモーション（pet_import が用意する）を 1 回流す。
+     ペットは縦軸のジョイント pet_turn に載っていて、見ている人（HMD の頭、窓ではカメラ）の方へ向き直る。
+     cam0 = パソコンの窓とブラウザの視点、cam1 = HMD の視点（台の 1.2 m 手前）。 -->
+<wizengine model="pet_room" version="4">
+  <option gravity="0 -9.81 0" rate="60" substeps="2" iterations="60"/>
+
+  <!-- HMD は 2 枚 × リフレッシュレートで描くので、影と後処理は軽いものにする。 -->
+  <visual>
+    <quality shadowMap="2048" cascades="3" shadow="pcf" contactShadows="false" msaa="4"
+             taa="false" fxaa="false"/>
+    <postprocess enabled="true" ssao="true" ssaoIntensity="1" bloom="0.05" ssr="false"
+                 dof="0" dofBlur="1" vignette="0"/>
+    <exposure aperture="16" shutter="125" sensitivity="100"/>
+    <grading tonemap="aces" contrast="1" saturation="1.05" temperature="0.03" tint="0"/>
+  </visual>
+
+  <asset>
+    <prefab name="pet" file="prefabs/pet.xml"/>
+    <prefab name="stand">
+      <part name="base" type="cylinder" pos="0 0.2 0" euler="0 0 90" size="0.4 0.9 0.9"
+            rgba="0.62 0.44 0.28 1" roughness="0.6"/>
+      <part name="cushion" type="cylinder" pos="0 0.42 0" euler="0 0 90" size="0.04 0.84 0.84"
+            rgba="0.34 0.62 0.60 1" roughness="0.95"/>
+    </prefab>
+    <!-- 見ている人の方を向く。25°を超えてずれたら向き直り、3°までそろえたら止まる（小さな頭の動きでは
+         動かない）。なでている間（petted）と、真上からのぞいている間は回らない。 -->
+    <formula name="face_viewer">
+      <source line="dx = view:viewer.x - body:pet.x; dz = view:viewer.z - body:pet.z"/>
+      <source line="yaw = var:face_yaw"/>
+      <source line="off = atan2(sin(atan2(dx, dz) - yaw), cos(atan2(dx, dz) - yaw))"/>
+      <source line="free = and(var:petted &lt; 0.5, hypot(dx, dz) &gt; 0.25)"/>
+      <source line="turning = free * if(abs(off) &gt; 0.44, 1, if(abs(off) &lt; 0.05, 0, var:face_turning))"/>
+      <source line="speed = var:face_speed + clamp(turning * clamp(3 * off, -1.8, 1.8) - var:face_speed, -6 * dt, 6 * dt)"/>
+      <source line="var:face_turning = turning"/>
+      <source line="var:face_speed = speed"/>
+      <source line="var:face_yaw = yaw + speed * dt"/>
+      <source line="joint:pet_turn.target = yaw + speed * dt"/>
+    </formula>
+    <!-- 手でなでる・カーソルを押したままこする・クリックやタップで反応する。 -->
+    <event name="petting">
+      <node id="1" type="onTouch" pos="40 40" gesture="stroke" distance="0.15"/>
+      <node id="2" type="onTouch" pos="40 160" gesture="enter" source="mouse|touch"/>
+      <node id="3" type="playAnim" pos="300 100" clip="Touch" mode="once" fade="0.2"/>
+      <node id="4" type="onNear" pos="40 280" when="enter" distance="1.5"/>
+      <node id="5" type="onTouch" pos="40 400" gesture="enter"/>
+      <node id="6" type="setVar" pos="300 400" var="petted" value="1" add="true"/>
+      <node id="7" type="onTouch" pos="40 520" gesture="leave"/>
+      <node id="8" type="setVar" pos="300 520" var="petted" value="-1" add="true"/>
+      <wire from="1" to="3"/>
+      <wire from="2" to="3"/>
+      <wire from="4" to="3"/>
+      <wire from="5" to="6"/>
+      <wire from="7" to="8"/>
+    </event>
+  </asset>
+
+  <worldbody>
+    <environment hdr="env/ocean_sky.hdr" intensity="20000" skybox="true"/>
+    <ground size="15" visual="150" texture="textures/stone_tiles.png" tile="4"
+            rgba="0.86 0.80 0.71 1" roughness="0.7" metallic="0"/>
+    <light name="sun" type="sun" pos="0 8 0" euler="45 30 0" diffuse="1 0.90 0.78 1"
+           intensity="90000" castshadow="true"/>
+
+    <camera name="cam0" target="0 0.66 0" azimuth="20" elevation="10" radius="1.7"/>
+    <camera name="cam1" type="xr" pos="0 0 1.2" yaw="180"/>
+
+    <body name="stand" pos="0 0 0" mass="50" fixed="true">
+      <prefab name="stand"/>
+    </body>
+    <body name="pet" pos="0 0.44 0" mass="5">
+      <prefab name="pet"/>
+      <event name="petting"/>
+    </body>
+  </worldbody>
+
+  <equality>
+    <joint name="pet_turn" type="hinge" body1="pet" body2="world" anchor="0 0.44 0" axis="0 1 0"
+           motor="position" target="0"/>
+  </equality>
+  <control>
+    <controller formula="face_viewer" period="0"/>
+  </control>
+</wizengine>

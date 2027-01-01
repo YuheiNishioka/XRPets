@@ -1,0 +1,14 @@
+// XRPets 用の CharonCore の起動設定。書かないキーは CharonCore の既定値
+// （一覧は external/CharonCore/config.json）。
+// scripts/run.ps1 が起動のたびに実行フォルダへ写すので、変えるときはこのファイルを編集する。
+{
+  "server": {
+    "httpLocalOnly": true        // この PC の中からだけつなげる（LAN に出さない）
+  },
+  "rocky": { "url": "" },
+  "window": {
+    "allCameras": false,         // 窓は 1 つだけ
+    "width": 1280,
+    "height": 720
+  }
+}

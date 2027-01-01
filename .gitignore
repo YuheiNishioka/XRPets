@@ -1,0 +1,9 @@
+# ビルド生成物（Chrono・CharonCore・展開した Pets SDK・実行フォルダ）
+/build/
+
+# 取り込んだマイペット（個人のキャラクターデータ。コミット・配布しない）
+/userdata/
+
+.vs/
+.vscode/
+*.user
